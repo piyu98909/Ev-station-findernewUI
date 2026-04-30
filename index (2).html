@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EV Charging Finder</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css"/>
+<script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+
+<style>
+  :root {
+    --bg: #050a0e;
+    --surface: #0c1820;
+    --surface2: #112030;
+    --border: rgba(0,220,130,0.15);
+    --green: #00dc82;
+    --green-dim: rgba(0,220,130,0.12);
+    --green-glow: rgba(0,220,130,0.35);
+    --blue: #00aaff;
+    --blue-dim: rgba(0,170,255,0.12);
+    --text: #e8f4f0;
+    --muted: #5a8a7a;
+    --danger: #ff4466;
+    --sidebar-w: 380px;
+  }
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── TOP NAV ── */
+  .topbar {
+    height: 56px;
+    min-height: 56px;
+    background: rgba(5,10,14,0.95);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    z-index: 2000;
+    backdrop-filter: blur(12px);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .logo-icon {
+    width: 30px; height: 30px;
+    background: var(--green);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+
+  .logo span { color: var(--green); }
+
+  .topbar-actions { display: flex; gap: 8px; align-items: center; }
+
+  .tab-btn {
+    padding: 6px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .tab-btn.active, .tab-btn:hover {
+    background: var(--green-dim);
+    color: var(--green);
+    border-color: var(--green);
+  }
+
+  .hamburger {
+    display: none;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    width: 36px; height: 36px;
+    cursor: pointer;
+    font-size: 18px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ── MAIN LAYOUT ── */
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ── SIDEBAR ── */
+  .sidebar {
+    width: var(--sidebar-w);
+    min-width: var(--sidebar-w);
+    height: 100%;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 1000;
+    transition: transform 0.3s ease;
+  }
+
+  .sidebar-inner {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .sidebar-inner::-webkit-scrollbar { width: 4px; }
+  .sidebar-inner::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── PANELS ── */
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  /* ── LOCATE BUTTON ── */
+  .locate-btn {
+    width: 100%;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--green);
+    background: var(--green-dim);
+    color: var(--green);
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    transition: all 0.25s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 0 20px var(--green-glow);
+  }
+
+  .locate-btn:hover {
+    background: var(--green);
+    color: #050a0e;
+    box-shadow: 0 0 30px var(--green-glow);
+    transform: translateY(-1px);
+  }
+
+  .locate-btn:active { transform: translateY(0); }
+
+  /* ── STATUS ── */
+  .status-bar {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--muted);
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .status-dot.green { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 1.5s infinite; }
+  .status-dot.orange { background: #ffaa00; box-shadow: 0 0 6px #ffaa00; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* ── SECTION LABEL ── */
+  .section-label {
+    font-family: 'Syne', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    padding: 0 2px;
+  }
+
+  /* ── STATION CARDS ── */
+  .stations-list { display: flex; flex-direction: column; gap: 10px; }
+
+  .station-card {
+    border-radius: 12px;
+    padding: 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .station-card::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--green);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .station-card:hover { border-color: rgba(0,220,130,0.4); transform: translateX(2px); }
+  .station-card:hover::before { opacity: 1; }
+
+  .station-rank {
+    position: absolute;
+    top: 12px; right: 12px;
+    font-family: 'Syne', sans-serif;
+    font-size: 11px; font-weight: 700;
+    color: var(--muted);
+  }
+
+  .station-name {
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--text);
+    margin-bottom: 4px;
+    padding-right: 30px;
+  }
+
+  .station-city {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    display: flex; align-items: center; gap: 4px;
+  }
+
+  .station-meta {
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .dist-badge {
+    background: var(--green-dim);
+    border: 1px solid rgba(0,220,130,0.25);
+    color: var(--green);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 3px 10px;
+    border-radius: 20px;
+  }
+
+  .dir-btn {
+    padding: 6px 14px;
+    border-radius: 8px;
+    border: none;
+    background: var(--blue-dim);
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    border: 1px solid rgba(0,170,255,0.2);
+  }
+
+  .dir-btn:hover { background: var(--blue); color: #fff; }
+
+  /* ── CHARGING TIME FORM ── */
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+
+  .form-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .form-input {
+    width: 100%;
+    padding: 11px 13px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    transition: border-color 0.2s;
+    outline: none;
+  }
+
+  .form-input:focus { border-color: var(--green); }
+  .form-input::placeholder { color: var(--muted); }
+
+  .predict-btn {
+    width: 100%;
+    padding: 13px;
+    border-radius: 12px;
+    border: none;
+    background: linear-gradient(135deg, #00dc82, #00aaff);
+    color: #050a0e;
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    transition: all 0.25s;
+  }
+
+  .predict-btn:hover { opacity: 0.9; transform: translateY(-1px); box-shadow: 0 8px 25px rgba(0,220,130,0.3); }
+
+  /* ── RESULT CARD ── */
+  .result-card {
+    border-radius: 12px;
+    padding: 18px;
+    background: var(--surface2);
+    border: 1px solid rgba(0,220,130,0.3);
+    text-align: center;
+    display: none;
+  }
+
+  .result-card.visible { display: block; }
+
+  .result-time {
+    font-family: 'Syne', sans-serif;
+    font-size: 42px;
+    font-weight: 800;
+    color: var(--green);
+    line-height: 1;
+    text-shadow: 0 0 30px var(--green-glow);
+  }
+
+  .result-unit { font-size: 14px; color: var(--muted); margin-top: 4px; }
+  .result-label { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+  /* ── MAP ── */
+  #map {
+    flex: 1;
+    height: 100%;
+    z-index: 1;
+  }
+
+  /* ── MAP OVERLAY BUTTON (mobile) ── */
+  .map-fab {
+    display: none;
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 1500;
+    width: 54px; height: 54px;
+    border-radius: 50%;
+    border: none;
+    background: var(--green);
+    color: #050a0e;
+    font-size: 22px;
+    cursor: pointer;
+    box-shadow: 0 4px 20px var(--green-glow);
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ── LEAFLET OVERRIDES ── */
+  .leaflet-routing-container {
+    background: rgba(12,24,32,0.95) !important;
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+    color: var(--text) !important;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.6) !important;
+    max-height: 350px;
+    overflow-y: auto;
+    font-family: 'DM Sans', sans-serif !important;
+  }
+
+  .leaflet-routing-alt { background: transparent !important; color: var(--text) !important; }
+  .leaflet-routing-alt h2, .leaflet-routing-alt h3 { color: var(--green) !important; font-family: 'Syne', sans-serif !important; }
+  .leaflet-routing-alt table tr:hover { background: rgba(0,220,130,0.08) !important; }
+  .leaflet-popup-content-wrapper { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
+  .leaflet-popup-tip { background: var(--surface2); }
+
+  /* ── EMPTY STATE ── */
+  .empty-state {
+    text-align: center;
+    padding: 30px 10px;
+    color: var(--muted);
+  }
+
+  .empty-icon { font-size: 36px; margin-bottom: 10px; opacity: 0.5; }
+  .empty-text { font-size: 13px; line-height: 1.6; }
+
+  /* ── LOADING SKELETON ── */
+  .skeleton {
+    border-radius: 12px;
+    padding: 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+  }
+
+  .skel-line {
+    height: 12px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--surface2) 25%, rgba(255,255,255,0.05) 50%, var(--surface2) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+    margin-bottom: 8px;
+  }
+
+  .skel-line:last-child { margin-bottom: 0; width: 60%; }
+
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 768px) {
+    .sidebar {
+      position: fixed;
+      top: 56px; left: 0;
+      height: calc(100vh - 56px);
+      width: min(var(--sidebar-w), 100vw);
+      transform: translateX(-100%);
+      z-index: 1500;
+    }
+
+    .sidebar.open { transform: translateX(0); }
+
+    #map { width: 100%; }
+
+    .hamburger { display: flex; }
+    .tab-btn { display: none; }
+    .map-fab { display: flex; }
+    .topbar-actions { gap: 6px; }
+  }
+
+  @media (max-width: 400px) {
+    .topbar { padding: 0 14px; }
+    .logo { font-size: 15px; }
+    .logo-icon { width: 26px; height: 26px; font-size: 14px; }
+  }
+
+  /* ── OVERLAY ── */
+  .overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 1400;
+    backdrop-filter: blur(2px);
+  }
+
+  .overlay.visible { display: block; }
+</style>
+</head>
+<body>
+
+<!-- TOP NAV -->
+<div class="topbar">
+  <div class="logo">
+    <div class="logo-icon">⚡</div>
+    EV<span>Finder</span>
+  </div>
+  <div class="topbar-actions">
+    <button class="tab-btn active" onclick="switchPanel('finder', this)">Station Finder</button>
+    <button class="tab-btn" onclick="switchPanel('charging', this)">Charging Time</button>
+    <button class="hamburger" onclick="toggleSidebar()">☰</button>
+  </div>
+</div>
+
+<!-- OVERLAY (mobile) -->
+<div class="overlay" id="overlay" onclick="toggleSidebar()"></div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- SIDEBAR -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-inner">
+
+      <!-- FINDER PANEL -->
+      <div class="panel active" id="panel-finder">
+        <button class="locate-btn" onclick="getUserLocation()">
+          <span>📍</span> Use My Location
+        </button>
+
+        <div class="status-bar" id="status-bar">
+          <div class="status-dot" id="status-dot"></div>
+          <span id="status-text">Waiting for location…</span>
+        </div>
+
+        <div class="section-label">Nearby Stations</div>
+
+        <div class="stations-list" id="stations">
+          <div class="empty-state">
+            <div class="empty-icon">🔌</div>
+            <div class="empty-text">Click "Use My Location"<br>to find charging stations near you</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CHARGING TIME PANEL -->
+      <div class="panel" id="panel-charging">
+        <div class="section-label">Battery Details</div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Battery Capacity (kWh)</label>
+            <input class="form-input" type="number" id="battery_capacity" placeholder="e.g. 75" min="1" max="200">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Charger Power (kW)</label>
+            <input class="form-input" type="number" id="charger_power" placeholder="e.g. 50" min="1" max="350">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Current Battery (%)</label>
+            <input class="form-input" type="number" id="current_battery" placeholder="e.g. 20" min="0" max="99">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Target Battery (%)</label>
+            <input class="form-input" type="number" id="target_battery" placeholder="e.g. 80" min="1" max="100">
+          </div>
+        </div>
+
+        <button class="predict-btn" onclick="predictCharging()">⚡ Calculate Charging Time</button>
+
+        <div class="result-card" id="result-card">
+          <div class="result-time" id="result-time">--</div>
+          <div class="result-unit">minutes</div>
+          <div class="result-label">Estimated charging time</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div id="map"></div>
+
+</div>
+
+<!-- Mobile FAB -->
+<button class="map-fab" onclick="toggleSidebar()">⚡</button>
+
+<script>
+// ── STATE ──
+let map = L.map("map").setView([20.5937, 78.9629], 5);
+let userLat, userLon;
+let routingControl = null;
+let activePanel = 'finder';
+
+// ── MAP TILES ──
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; OpenStreetMap &copy; CARTO',
+  subdomains: 'abcd', maxZoom: 19
+}).addTo(map);
+
+// ── SIDEBAR TOGGLE (mobile) ──
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  const ov = document.getElementById('overlay');
+  sb.classList.toggle('open');
+  ov.classList.toggle('visible');
+}
+
+// ── PANEL SWITCH ──
+function switchPanel(name, btn) {
+  activePanel = name;
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  // On mobile, open sidebar when switching panel
+  if (window.innerWidth <= 768) {
+    document.getElementById('sidebar').classList.add('open');
+    document.getElementById('overlay').classList.add('visible');
+  }
+}
+
+// Mobile tab buttons in sidebar (duplicate tabs for mobile menu)
+function mobileSwitchPanel(name) {
+  switchPanel(name, null);
+}
+
+// ── STATUS ──
+function setStatus(msg, type='idle') {
+  document.getElementById('status-text').textContent = msg;
+  const dot = document.getElementById('status-dot');
+  dot.className = 'status-dot' + (type === 'active' ? ' green' : type === 'loading' ? ' orange' : '');
+}
+
+// ── LOCATION ──
+function getUserLocation() {
+  setStatus('Locating you…', 'loading');
+  showSkeletons();
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      userLat = pos.coords.latitude;
+      userLon = pos.coords.longitude;
+      const greenIcon = L.divIcon({
+        html: '<div style="width:14px;height:14px;background:#00dc82;border-radius:50%;border:2px solid #fff;box-shadow:0 0 10px #00dc82"></div>',
+        className: '', iconAnchor: [7,7]
+      });
+      L.marker([userLat, userLon], {icon: greenIcon}).addTo(map).bindPopup('<b style="color:#00dc82">You are here</b>').openPopup();
+      map.setView([userLat, userLon], 13);
+      setStatus('Finding nearby stations…', 'loading');
+      fetchStations(userLat, userLon);
+    },
+    () => {
+      setStatus('Location access denied', 'idle');
+      document.getElementById('stations').innerHTML = `<div class="empty-state"><div class="empty-icon">🚫</div><div class="empty-text">Please enable location access in your browser</div></div>`;
+    }
+  );
+}
+
+function showSkeletons() {
+  document.getElementById('stations').innerHTML = [1,2,3].map(() => `
+    <div class="skeleton">
+      <div class="skel-line" style="width:70%"></div>
+      <div class="skel-line" style="width:45%"></div>
+      <div class="skel-line"></div>
+    </div>
+  `).join('');
+}
+
+// ── FETCH STATIONS ──
+function fetchStations(lat, lon) {
+  fetch(`http://127.0.0.1:5000/nearest_station?lat=${lat}&lon=${lon}`)
+    .then(r => r.json())
+    .then(showStations)
+    .catch(() => {
+      setStatus('⚠ Could not connect to server', 'idle');
+      document.getElementById('stations').innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-text">Make sure Flask server is running at localhost:5000</div></div>`;
+    });
+}
+
+// ── SHOW STATIONS ──
+function showStations(stations) {
+  const box = document.getElementById('stations');
+  if (!stations.length) {
+    setStatus('No stations found nearby', 'idle');
+    box.innerHTML = `<div class="empty-state"><div class="empty-icon">🔌</div><div class="empty-text">No charging stations found in your area</div></div>`;
+    return;
+  }
+  setStatus(`${stations.length} stations found`, 'active');
+  box.innerHTML = '';
+  const stationIcon = L.divIcon({
+    html: '<div style="width:12px;height:12px;background:#00aaff;border-radius:50%;border:2px solid #fff;box-shadow:0 0 8px #00aaff"></div>',
+    className: '', iconAnchor: [6,6]
+  });
+
+  stations.forEach((st, i) => {
+    const m = L.marker([st.latitude, st.longitude], {icon: stationIcon}).addTo(map)
+      .bindPopup(`<b style="color:#00aaff">${st.name}</b><br><span style="color:#5a8a7a">📍 ${st.city}</span>`);
+
+    const card = document.createElement('div');
+    card.className = 'station-card';
+    card.innerHTML = `
+      <div class="station-rank">#${i+1}</div>
+      <div class="station-name">${st.name}</div>
+      <div class="station-city">📍 ${st.city}</div>
+      <div class="station-meta">
+        <span class="dist-badge">${st.distance_km.toFixed(1)} km</span>
+        <button class="dir-btn" onclick="event.stopPropagation(); getDirections(${st.latitude}, ${st.longitude})">Directions →</button>
+      </div>
+    `;
+    card.onclick = () => { map.setView([st.latitude, st.longitude], 15); m.openPopup(); };
+    box.appendChild(card);
+  });
+}
+
+// ── DIRECTIONS ──
+function getDirections(dLat, dLon) {
+  if (!userLat || !userLon) { alert("Click 'Use My Location' first!"); return; }
+  if (routingControl) map.removeControl(routingControl);
+  routingControl = L.Routing.control({
+    waypoints: [L.latLng(userLat, userLon), L.latLng(dLat, dLon)],
+    routeWhileDragging: false,
+    showAlternatives: false,
+    lineOptions: { styles: [{ color: '#00dc82', weight: 5, opacity: 0.9 }] },
+    createMarker: () => null
+  }).addTo(map);
+}
+
+// ── PREDICT CHARGING TIME ──
+function predictCharging() {
+  const bc = parseFloat(document.getElementById('battery_capacity').value);
+  const cb = parseFloat(document.getElementById('current_battery').value);
+  const tb = parseFloat(document.getElementById('target_battery').value);
+  const cp = parseFloat(document.getElementById('charger_power').value);
+
+  if ([bc, cb, tb, cp].some(isNaN)) { alert('Please fill in all fields'); return; }
+  if (cb >= tb) { alert('Target battery must be higher than current battery'); return; }
+
+  const btn = document.querySelector('.predict-btn');
+  btn.textContent = 'Calculating…';
+  btn.disabled = true;
+
+  fetch('http://127.0.0.1:5000/predict_charging_time', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ battery_capacity: bc, current_battery: cb, target_battery: tb, charger_power: cp })
+  })
+  .then(r => r.json())
+  .then(data => {
+    document.getElementById('result-time').textContent = data.estimated_charging_time_min;
+    document.getElementById('result-card').classList.add('visible');
+  })
+  .catch(() => alert('Could not connect to server. Make sure Flask is running.'))
+  .finally(() => { btn.textContent = '⚡ Calculate Charging Time'; btn.disabled = false; });
+}
+</script>
+</body>
+</html>
